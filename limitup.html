@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>连板梯队 · 板块/概念反查</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --line:#e6e8ec; --ink:#1d2129; --sub:#6b7280;
+    --up:#d92b2b; --down:#159957; --accent:#1d4ed8; --warn:#b45309;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1060px;margin:0 auto;padding:16px 14px 48px}
+  h1{font-size:20px;margin:0 0 4px}
+  h2{font-size:16px;margin:0 0 10px}
+  .sub{color:var(--sub);font-size:12px}
+  .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 18px;padding:12px;background:var(--card);border:1px solid var(--line);border-radius:10px}
+  .bar label{font-size:12px;color:var(--sub)}
+  input[type=date]{border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit;background:#fff;color:var(--ink)}
+  button{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}
+  button:hover{border-color:var(--accent);color:var(--accent)}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;border:1px solid var(--line);color:var(--sub);background:#fafafa}
+  .pill.ok{color:var(--down);border-color:#a7d8c0;background:#f0fbf5}
+  .pill.bad{color:var(--up);border-color:#e9b4b4;background:#fff4f4}
+  .pill.warn{color:var(--warn);border-color:#e8cfa2;background:#fffaf0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
+  .chip{display:inline-block;padding:3px 8px;margin:2px 3px 2px 0;border-radius:5px;background:#eef2ff;color:#1e40af;font-size:12px}
+  .chip.hot{background:#fff0f0;color:var(--up);border:1px solid #f2cccc}
+  .chip.gray{background:#f3f4f6;color:var(--sub)}
+  .stock{border:1px solid var(--line);border-radius:8px;padding:10px;background:#fff;cursor:pointer}
+  .stock:hover{border-color:#cbd5e1;background:#fcfcfd}
+  .stock .hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .stock .nm{font-weight:700}
+  .stock .cd{color:var(--sub);font-size:12px;font-family:ui-monospace,Consolas,monospace}
+  .lv{color:var(--up);font-weight:800;font-size:15px;white-space:nowrap}
+  .meta{color:var(--sub);font-size:12px;margin-top:4px}
+  .concepts{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px}
+  .empty{padding:28px;text-align:center;color:var(--sub);background:var(--card);border:1px dashed var(--line);border-radius:10px}
+  .err{color:var(--up);font-size:12px;margin-top:6px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  td,th{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left}
+  th{color:var(--sub);font-weight:500}
+  .foot{color:var(--sub);font-size:12px;margin-top:18px;line-height:1.7}
+  code{background:#eef1f5;padding:1px 4px;border-radius:4px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>连板梯队 · 板块/概念反查 <span class="pill" id="src">未加载</span></h1>
+  <div class="sub">东财涨停池取连板股（lbc≥2），行业取接口自带 hybk，概念逐只反查 F10 标签并剔除风格/指数类噪音。</div>
+
+  <div class="bar">
+    <label for="d">交易日</label><input type="date" id="d">
+    <button id="go">刷新</button>
+    <button id="force">强制刷新（清缓存）</button>
+    <span class="pill" id="cnt">—</span>
+    <span class="pill" id="fresh">—</span>
+  </div>
+
+  <div id="err" class="err" hidden></div>
+
+  <div class="card" id="clusterCard" hidden>
+    <h2>概念聚类 <span class="sub">跨连板股出现次数，只看题材标签</span></h2>
+    <div id="cluster"></div>
+  </div>
+
+  <div id="root"><div class="empty">加载中…</div></div>
+
+  <div class="foot">
+    数据来源：东方财富涨停池 <code>push2ex.eastmoney.com/getTopicZTPool</code> 与 F10 概念 <code>datacenter-web.eastmoney.com/api/data/v1/get</code>，均为前端直连（JSONP）。<br>
+    连板数、封板时间、炸板次数为接口原始字段；「N天M板」为接口 zttj 统计。概念标签是东财归类，不代表资金真实主攻方向。<br>
+    <b>免责声明</b>：以上内容基于公开数据，仅供参考，不构成投资建议。市场有风险，投资需谨慎。
+  </div>
+</div>
+
+<script>
+/* ============ 配置（改策略不碰逻辑） ============ */
+var CFG = {
+  minLbc: 2,                 // 最低连板数
+  poolSize: 200,             // 涨停池单页条数
+  conceptPageSize: 100,      // 单只概念最多取多少条
+  concurrency: 4,            // 概念反查并发数
+  cacheMs: 86400000,         // 概念缓存 1 天
+  topConcepts: 12,           // 聚类展示个数
+  ut: '7eea3edcaed734bea9cbfc24409ed989',
+  // 风格 / 指数 / 交易状态类标签，不算「题材概念」
+  skip: /融资融券|深股通|沪股通|标准普尔|富时|罗素|MSCI|中证|上证|深证|沪深|大盘|中盘|小盘|微盘|题材股|趋势股|高市盈率|低市盈率|破发股|近期新高|百日新高|昨日|最近多板|东方财富热股|科创板|创业板|注册制|预盈|预增|预减|预亏|扭亏|回购计划|增持计划|风险提示|高振幅|重仓|新进|股通|AH股|含H股|含B股|季报|年报|中报|板块$/,
+  // 聚类专用：所有制 / 地域 / 宽泛主题会横扫几十只票，留着会淹没真题材（个股详情仍保留）
+  clusterSkip: /央国企改革|国企改革|央企|国企|一带一路|西部大开发|成渝特区|长江三角|京津冀|河北板块|湖北自贸|人工智能|大数据|区块链|云计算|机器人概念|新材料|环保$/
+};
+
+var EL = function(id){ return document.getElementById(id); };
+var _seq = 0;
+
+/* JSONP：东财 push2ex 用 cb，datacenter-web 用 callback */
+function jsonp(url, cbKey, timeout){
+  return new Promise(function(res, rej){
+    var name = '__lpcb' + (++_seq) + '_' + Date.now();
+    var s = document.createElement('script');
+    var done = false, timer;
+    function clean(){
+      clearTimeout(timer);
+      try{ delete window[name]; }catch(e){ window[name] = undefined; }
+      try{ if(s.parentNode) s.parentNode.removeChild(s); }catch(e){}
+    }
+    window[name] = function(d){ if(done) return; done = true; clean(); res(d); };
+    s.onerror = function(){ if(done) return; done = true; clean(); rej(new Error('网络失败')); };
+    s.onload  = function(){ if(done) return; done = true; clean(); rej(new Error('空响应')); };
+    timer = setTimeout(function(){ if(done) return; done = true; clean(); rej(new Error('超时')); }, timeout || 12000);
+    s.src = url + (url.indexOf('?') >= 0 ? '&' : '?') + cbKey + '=' + name;
+    document.body.appendChild(s);
+  });
+}
+
+function todayStr(){
+  var d = new Date(), p = function(n){ return n < 10 ? '0' + n : '' + n; };
+  return '' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate());
+}
+function fmtDate(s){ return s && s.length === 8 ? s.slice(0,4) + '-' + s.slice(4,6) + '-' + s.slice(6,8) : s; }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function hhmm(t){
+  var s = String(t == null ? '' : t).padStart(6, '0');
+  return s.slice(0,2) + ':' + s.slice(2,4);
+}
+
+/* 涨停池：原始 N 只 → 连板≥M 只 */
+function fetchPool(date){
+  var url = 'https://push2ex.eastmoney.com/getTopicZTPool?ut=' + CFG.ut +
+    '&dpt=wz.ztzt&Pageindex=0&pagesize=' + CFG.poolSize + '&sort=fbt%3Aasc&date=' + date;
+  return jsonp(url, 'cb').then(function(j){
+    if(!j || j.rc !== 0 || !j.data || !j.data.pool) throw new Error('接口无数据');
+    var all = j.data.pool;
+    var hit = all.filter(function(x){ return (+x.lbc || 0) >= CFG.minLbc; });
+    hit.sort(function(a,b){ return (b.lbc - a.lbc) || (a.fbt - b.fbt); });
+    console.log('[连板] 原始 ' + all.length + ' 只涨停 → 连板>=' + CFG.minLbc + ' ' + hit.length + ' 只 · qdate=' + j.data.qdate);
+    return { list: hit, total: all.length, qdate: j.data.qdate };
+  });
+}
+
+/* 概念反查：带 1 天 localStorage 缓存 */
+function fetchConcepts(code, market){
+  var key = 'lpc_' + (new Date().toDateString()) + '_' + code;
+  try{
+    var c = JSON.parse(localStorage.getItem(key) || 'null');
+    if(c && Date.now() - c.ts < CFG.cacheMs) return Promise.resolve(c.v);
+  }catch(e){}
+  var suf = (+market === 1) ? 'SH' : 'SZ';
+  var filter = '(SECUCODE="' + code + '.' + suf + '")';
+  var url = 'https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_F10_CORETHEME_BOARDTYPE' +
+    '&columns=SECUCODE%2CBOARD_NAME&filter=' + encodeURIComponent(filter) +
+    '&pageNumber=1&pageSize=' + CFG.conceptPageSize;
+  return jsonp(url, 'callback').then(function(j){
+    var arr = ((j || {}).result || {}).data || [];
+    var out = arr.map(function(x){ return String(x.BOARD_NAME || '').trim(); })
+                 .filter(function(n){ return n && !CFG.skip.test(n); });
+    try{ localStorage.setItem(key, JSON.stringify({ ts: Date.now(), v: out })); }catch(e){}
+    return out;
+  }).catch(function(){ return []; });
+}
+
+/* 简单并发队列：避免 12 只票同时打接口 */
+function mapLimit(items, limit, fn){
+  var out = new Array(items.length), i = 0, active = 0;
+  return new Promise(function(res){
+    function next(){
+      if(i >= items.length && active === 0) return res(out);
+      while(active < limit && i < items.length){
+        (function(k){
+          active++;
+          fn(items[k], k).then(function(v){ out[k] = v; }).catch(function(){ out[k] = []; })
+            .then(function(){ active--; next(); });
+        })(i++);
+      }
+    }
+    next();
+  });
+}
+
+function renderLadder(list){
+  if(!list.length){
+    EL('root').innerHTML = '<div class="empty">' + fmtDate(EL('d').value) + ' 无连板股（非交易日或当日无连板）· 原始涨停池可切日期复查</div>';
+    return;
+  }
+  var h = '', lastLv = null;
+  list.forEach(function(x){
+    var lv = +x.lbc;
+    if(lv !== lastLv){
+      if(lastLv !== null) h += '</div>';   // 闭合上一档的 grid，避免嵌套成一列
+      h += '<h2 style="margin:16px 0 8px">L' + lv + ' 连板 <span class="sub">· ' + list.filter(function(y){ return +y.lbc === lv; }).length + ' 只</span></h2><div class="grid">';
+      lastLv = lv;
+    }
+    h += '<div class="stock" data-k="' + esc(x.c) + '">' +
+      '<div class="hd"><span><span class="nm">' + esc(x.n) + '</span> <span class="cd">' + esc(x.c) + '</span></span><span class="lv">' + lv + '板</span></div>' +
+      '<div class="meta">行业 ' + esc(x.hybk || '—') + ' · 封 ' + hhmm(x.fbt) + ' · 炸板 ' + (+x.zbc || 0) + ' 次 · ' +
+        esc((x.zttj && x.zttj.days) || '—') + '天' + esc((x.zttj && x.zttj.ct) || '—') + '板</div>' +
+      '<div class="concepts" id="cc_' + esc(x.c) + '" hidden></div>' +
+      '</div>';
+  });
+  h += '</div>';
+  EL('root').innerHTML = h;
+  Array.prototype.forEach.call(EL('root').querySelectorAll('.stock'), function(el){
+    el.addEventListener('click', function(){
+      var box = EL('cc_' + el.getAttribute('data-k'));
+      if(!box) return;
+      box.hidden = !box.hidden;
+    });
+  });
+}
+
+function paintConcepts(list, all){
+  list.forEach(function(x){
+    var box = EL('cc_' + x.c);
+    if(!box) return;
+    var cs = all[x.c] || [];
+    box.innerHTML = cs.length
+      ? '<div class="sub">概念 ' + cs.length + ' 个（已滤风格标签）</div>' + cs.map(function(n){ return '<span class="chip">' + esc(n) + '</span>'; }).join('')
+      : '<div class="sub">概念未取到（接口未连通或该股无概念标签）</div>';
+  });
+}
+
+function renderCluster(list, all){
+  var m = {};
+  list.forEach(function(x){
+    (all[x.c] || []).forEach(function(n){
+      if(CFG.clusterSkip.test(n)) return;   // 宽泛标签不进聚类，避免淹没题材
+      (m[n] = m[n] || []).push(x.n);
+    });
+  });
+  var arr = Object.keys(m).map(function(k){ return { n: k, s: m[k] }; })
+              .sort(function(a,b){ return b.s.length - a.s.length || a.n.localeCompare(b.n); });
+  if(!arr.length){ EL('clusterCard').hidden = true; return; }
+  EL('clusterCard').hidden = false;
+  var h = '<table><tr><th>概念</th><th>连板股数</th><th>个股</th></tr>';
+  arr.slice(0, CFG.topConcepts).forEach(function(x){
+    h += '<tr><td><span class="chip hot">' + esc(x.n) + '</span></td><td>' + x.s.length + '</td><td>' + x.s.map(esc).join(' / ') + '</td></tr>';
+  });
+  EL('cluster').innerHTML = h + '</table>';
+}
+
+function load(force){
+  var date = EL('d').value || todayStr();
+  EL('err').hidden = true;
+  EL('root').innerHTML = '<div class="empty">加载中…</div>';
+  EL('clusterCard').hidden = true;
+  EL('src').textContent = '取数中';
+  EL('src').className = 'pill warn';
+  if(force){
+    Object.keys(localStorage).filter(function(k){ return k.indexOf('lpc_') === 0; }).forEach(function(k){ localStorage.removeItem(k); });
+  }
+  fetchPool(date).then(function(res){
+    EL('src').textContent = '东财涨停池';
+    EL('src').className = 'pill ok';
+    EL('cnt').textContent = '涨停 ' + res.total + ' → 连板 ' + res.list.length;
+    EL('fresh').textContent = '数据日 ' + fmtDate(res.qdate) + ' · 抓取 ' + new Date().toLocaleTimeString('zh-CN', {hour12:false});
+    renderLadder(res.list);
+    return mapLimit(res.list, CFG.concurrency, function(x){ return fetchConcepts(x.c, x.m); }).then(function(vals){
+      var all = {};
+      res.list.forEach(function(x, i){ all[x.c] = vals[i] || []; });
+      var ok = Object.keys(all).filter(function(k){ return all[k].length; }).length;
+      console.log('[概念] 原始 ' + res.list.length + ' 只 → 反查成功 ' + ok + ' 只 → 失败 ' + (res.list.length - ok) + ' 只');
+      paintConcepts(res.list, all);
+      renderCluster(res.list, all);
+    });
+  }).catch(function(e){
+    EL('root').innerHTML = '<div class="empty">数据未连通：' + esc(e.message) + '。不编造替代数据，请稍后重试或换日期。</div>';
+    EL('src').textContent = '未连通';
+    EL('src').className = 'pill bad';
+    console.error('[连板] 失败', e);
+  });
+}
+
+EL('d').value = todayStr();
+EL('go').addEventListener('click', function(){ load(false); });
+EL('force').addEventListener('click', function(){ load(true); });
+load(false);
+</script>
+</body>
+</html>
