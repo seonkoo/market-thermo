@@ -1,1 +1,1 @@
-window.THERMO_TIMELINE = {"date": "2026-12-04", "segments": [{"s": "09:40", "e": "11:05", "regime": "诱多派发", "confidence": 64}, {"s": "11:05", "e": "11:30", "regime": "出货撤退", "confidence": 64}, {"s": "13:00", "e": "13:05", "regime": "出货撤退", "confidence": 68}]};
+window.THERMO_TIMELINE = {"date": "2026-12-04", "segments": [{"s": "09:40", "e": "11:05", "regime": "诱多派发", "confidence": 64}, {"s": "11:05", "e": "11:30", "regime": "出货撤退", "confidence": 64}, {"s": "13:00", "e": "13:29", "regime": "出货撤退", "confidence": 64}]};
